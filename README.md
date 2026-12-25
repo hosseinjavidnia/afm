@@ -3,6 +3,8 @@
 Research code for Adaptive Functional Metaplasticity (AFM) and the
 functional-compatibility experiments reported with it.
 
+### **Read the [updated manuscript (PDF)](manuscript/AFM_arXiv_v7.pdf).**
+
 This repository contains:
 
 - the AFM persistent-assimilation and functional-protection implementation;
@@ -302,6 +304,8 @@ examples/
   quickstart.sh
 scripts/              experiment, analysis, and figure entry points
 docs/                 algorithm and reproducibility documentation
+lean/                 Lean formalization and build guide
+manuscript/           updated manuscript PDF
 tests/                curated public CPU test suite
 ```
 
