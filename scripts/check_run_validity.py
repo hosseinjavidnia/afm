@@ -11,6 +11,42 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from afmvision.afm.transfer_ledger import accumulate_damage_upper_bound, strict_progress_lower_bound
+
+
+def _check_strict_transfer_ledger(
+    event: dict, numerics: dict, totals: dict[int, tuple[float, float | None]]
+) -> list[str]:
+    """Verify the signed certificate and the two separate damage totals."""
+
+    fields = {"certified_progress_lower_bound", "damage_upper_bound", "cumulative_damage_upper_bound"}
+    if not fields.issubset(event):
+        return ["A strict candidate ledger omitted signed progress or damage bounds"]
+    before = float(event["objective_before"])
+    after = float(event["objective_after"])
+    delta = before - after
+    if not all(math.isfinite(value) for value in (before, after, delta)):
+        return ["A strict candidate ledger recorded a nonfinite objective"]
+    lower_bound = strict_progress_lower_bound(before, after, numerics)
+    nonincrease = lower_bound is not None and lower_bound >= 0.0
+    damage_bound = None if lower_bound is None else max(-lower_bound, 0.0)
+    candidate_id = int(event["candidate_id"])
+    observed_total, bounded_total = totals.get(candidate_id, (0.0, 0.0))
+    observed_total += max(-delta, 0.0)
+    bounded_total = accumulate_damage_upper_bound(bounded_total, damage_bound)
+    totals[candidate_id] = (observed_total, bounded_total)
+
+    failures: list[str] = []
+    if float(event["realised_progress"]) != delta:
+        failures.append("A strict candidate ledger recorded the wrong signed objective decrease")
+    if event["certified_progress_lower_bound"] != lower_bound or event.get("certified_nonincrease") is not nonincrease:
+        failures.append("A strict candidate ledger misreported its signed nonincrease certificate")
+    if float(event["cumulative_damage"]) != observed_total:
+        failures.append("A strict candidate ledger did not account for all observed damage")
+    if event["damage_upper_bound"] != damage_bound or event["cumulative_damage_upper_bound"] != bounded_total:
+        failures.append("A strict candidate ledger misreported its possible damage bound")
+    return failures
+
 
 def _advance_reopening_epoch_count(counts: dict[int, int], event: dict) -> None:
     """Track observations in the currently active predictable reopening test.
@@ -130,6 +166,9 @@ def main() -> None:
     transfer_attempt_steps: list[dict] = []
     candidate_ledger_events: list[dict] = []
     candidate_invariant_violations: list[dict] = []
+    strict_ledger = cfg.get("afm", {}).get("certificates", {}).get("mode") == "strict"
+    ledger_numerics = cfg.get("afm", {}).get("numerics", {})
+    strict_ledger_totals: dict[int, tuple[float, float | None]] = {}
     max_transfer_gap = float(cfg.get("afm", {}).get("transfer", {}).get("max_activation_gap", float("inf")))
     for event_index, event in enumerate(events):
         _advance_reopening_epoch_count(reopening_processed, event)
@@ -235,7 +274,9 @@ def main() -> None:
                     "A deployed v0.11.0 update increased a frozen certified candidate objective "
                     "beyond the declared numerical envelope"
                 )
-            if not bool(event.get("certified_nonincrease", False)):
+            if strict_ledger:
+                failures.extend(_check_strict_transfer_ledger(event, ledger_numerics, strict_ledger_totals))
+            elif not bool(event.get("certified_nonincrease", False)):
                 failures.append("A candidate ledger omitted certified nonincrease")
         elif kind == "candidate_progress_invariant_violation":
             candidate_invariant_violations.append(event)
@@ -509,7 +550,12 @@ def main() -> None:
         failures.append("Exact-restoration accepted summary does not match AFM step events")
     if candidate_invariant_violations:
         failures.append("Candidate invariant violations are forbidden in v0.11.0")
-    if any(float(event.get("cumulative_damage", 0.0)) > 1e-15 for event in candidate_ledger_events):
+    if strict_ledger:
+        if summary.get("theorem_certified_run") and any(
+            event.get("certified_nonincrease") is not True for event in candidate_ledger_events
+        ):
+            failures.append("A run claimed certification without signed nonincrease for every strict ledger entry")
+    elif any(float(event.get("cumulative_damage", 0.0)) > 1e-15 for event in candidate_ledger_events):
         failures.append("A v0.11.0 candidate ledger accumulated damage beyond its numerical envelope")
     if len(commit_ids) < min_commits:
         failures.append(f"Run requirement failed: commits={len(commit_ids)} < min_commits={min_commits}")

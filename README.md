@@ -17,6 +17,9 @@ This repository contains:
 Generated datasets, checkpoints, cluster logs, and completed run directories are
 **not** included.
 
+The [Lean formalization](lean/README.md) includes build instructions, a map of
+the manuscript claims to the proofs, and the hypotheses of the integrated theorem.
+
 > **Interpretation note.** AFM records both theorem-aligned quantities and
 > empirical finite-endpoint checks. An empirical finite-endpoint check is not an
 > external theorem certificate. The code keeps these quantities separate.

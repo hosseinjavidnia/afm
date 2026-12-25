@@ -30,6 +30,13 @@ def main() -> None:
     steps = [e for e in events if e.get("event") == "afm_step"]
     if not steps:
         raise RuntimeError("No afm_step events found")
+    strict_ledger = any(e.get("certificate_mode") == "strict" for e in steps)
+    ledger_certified = not strict_ledger or all(
+        e.get("certified_nonincrease") is True
+        and e.get("certified_progress_lower_bound") is not None
+        and float(e["certified_progress_lower_bound"]) >= 0.0
+        for e in events if e.get("event") == "candidate_transfer_ledger"
+    )
 
     policy_count = max((len(e.get("all_policy_frontier_costs", [])) for e in steps), default=0)
     policy_cumulative = [0.0] * policy_count
@@ -217,7 +224,7 @@ def main() -> None:
         ),
         "activation_transfer": activation_transfer,
         "routing_analysis": routing_report,
-        "all_nonzero_steps_theorem_certified": bool(
+        "all_nonzero_steps_theorem_certified": ledger_certified and bool(
             [e for e in steps if float(e.get("realised_step_length", 0.0)) > 0.0]
         ) and all(
             bool(e.get("theorem_certified"))
